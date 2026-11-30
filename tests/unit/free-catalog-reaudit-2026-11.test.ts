@@ -330,9 +330,10 @@ test("catalog counts after the re-audit", () => {
     "web-chat": 0,
   });
   // 41 new identities minus two Requesty retirements: 39 extra access rows.
-  assert.equal(c.accessRows, 252);
+  // #21007: three Workers AI ids retired on 2026-11-20 are discontinued rows, not access rows.
+  assert.equal(c.accessRows, 249);
   // Of the 41 new rows, four model IDs already occur elsewhere; both retired ids were distinct.
-  assert.equal(c.freeModels, 219);
+  assert.equal(c.freeModels, 216);
 });
 
 // --- Retired pools and their ledger --------------------------------------------------------
