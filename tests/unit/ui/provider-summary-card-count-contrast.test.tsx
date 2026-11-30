@@ -46,6 +46,8 @@ describe("ProviderSummaryCard category counts", () => {
       <ProviderSummaryCard
         activeCategory={null}
         activeServiceKind={null}
+        connectionStatus="all"
+        onConnectionStatusChange={() => {}}
         onServiceKindChange={() => {}}
         catalogSync={{ connections: [{ provider: "groq" }], providerNodes: [], onSynced: () => {} }}
         displayMode={"grid" as never}
