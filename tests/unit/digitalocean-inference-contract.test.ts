@@ -241,16 +241,28 @@ test("streaming Chat Completions requests usage, preserves function calls and ac
     t,
     () => new Response(sse, { headers: { "Content-Type": "text/event-stream" } })
   );
-  const result = await requestChat(chatModel, { stream: true, tools: [tool] });
-  assert.equal(result.response?.status, 200);
-  const wire = await result.response!.text();
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, `${baseUrl}/chat/completions`);
-  assert.deepEqual(calls[0].body?.stream_options, { include_usage: true });
-  assert.deepEqual(calls[0].body?.tools, [tool]);
-  assert.match(wire, /"tool_calls":\[/);
-  assert.match(wire, /"choices":\[\],"usage":/);
-  assert.match(wire, /data: \[DONE\]/);
+  for (const includeUsage of [false, true]) {
+    const result = await requestChat(chatModel, {
+      stream: true,
+      tools: [tool],
+      ...(includeUsage ? { stream_options: { include_usage: true } } : {}),
+    });
+    assert.equal(result.response?.status, 200);
+    const wire = await result.response!.text();
+    assert.equal(calls.length, includeUsage ? 2 : 1);
+    const upstream = calls[calls.length - 1];
+    assert.equal(upstream.url, `${baseUrl}/chat/completions`);
+    assert.deepEqual(upstream.body?.stream_options, { include_usage: true });
+    assert.deepEqual(upstream.body?.tools, [tool]);
+    assert.match(wire, /"tool_calls":\[/);
+    const usageChunk = /"choices":\[\],"usage":/;
+    if (includeUsage) {
+      assert.match(wire, usageChunk);
+    } else {
+      assert.doesNotMatch(wire, usageChunk);
+    }
+    assert.match(wire, /data: \[DONE\]/);
+  }
 
   let accounted: unknown;
   const stream = createPassthroughStreamWithLogger(
