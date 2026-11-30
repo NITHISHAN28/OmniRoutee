@@ -233,12 +233,13 @@ test("shared set size includes live REGISTRY and retired Designer + Felo + Qwen 
   // two more (444 -> 446).
   // Replicate, Cerebrium, Hetzner and Grokified (#19206) add four distinct prefixes (+4: 446 -> 450).
   // Atlas Cloud reserves its id "atlascloud" and alias "ac" (450 -> 452).
-  assert.equal(RESERVED_PREFIX_COUNT, 452);
+  // Obscurify.ai (#18463) registers id "obscurify" with the same alias (+1: 452 -> 453).
+  assert.equal(RESERVED_PREFIX_COUNT, 453);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("atlascloud"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("ac"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("opencode-server"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("ocs"), true);
-  for (const id of ["replicate", "cerebrium", "hetzner", "grokified"]) {
+  for (const id of ["replicate", "cerebrium", "hetzner", "grokified", "obscurify"]) {
     assert.equal(RESERVED_PROVIDER_PREFIXES.has(id), true);
   }
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("ainetcafe"), true);
@@ -251,6 +252,7 @@ test("shared set size includes live REGISTRY and retired Designer + Felo + Qwen 
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("megabrain"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("mb"), true);
   assert.equal(RESERVED_PROVIDER_PREFIXES.has("chatgpt"), true);
+  assert.equal(RESERVED_PROVIDER_PREFIXES.has("obscurify"), true);
 });
 
 test("notrack-web registry id and alias stay reserved", () => {
