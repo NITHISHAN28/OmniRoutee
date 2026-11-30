@@ -45,6 +45,9 @@ function toBudgetEntry(entry: MergedEntry): BudgetEntry {
     // The release catalog curates this fact about the upstream provider.
     hardStopGuaranteed: RELEASE_BY_KEY.get(`${entry.provider}:${entry.modelId}`)
       ?.hardStopGuaranteed,
+    // The feed does not carry eligibility gates either; without them a card-gated recurring
+    // row would count in the legacy steady total whenever the overlay answers.
+    gates: RELEASE_BY_KEY.get(`${entry.provider}:${entry.modelId}`)?.gates,
     enabled: entry.enabled,
   };
 }
