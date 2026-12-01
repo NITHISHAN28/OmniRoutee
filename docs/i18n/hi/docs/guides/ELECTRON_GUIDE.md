@@ -4,7 +4,7 @@
 
 ---
 
-> **सत्य का स्रोत:** `electron/` कार्यक्षेत्र** आखरी अपडेट:** 2026-06-28 — v3.8.40
+> **सत्य का स्रोत:** `electron/` कार्यक्षेत्र
 
 OmniRoute एक क्रॉस-प्लेटफ़ॉर्म डेस्कटॉप ऐप (Windows / macOS / Linux) शिप करता है**Electron 41** +** इलेक्ट्रॉन-बिल्डर 26.10** . डेस्कटॉप ऐप Next.js स्टैंडअलोन सर्वर को चाइल्ड प्रोसेस के रूप में उत्पन्न करता है, उस पर एक `BrowserWindow` इंगित करता है, और एक सिस्टम ट्रे, ऑटो-अपडेटर, IPC ब्रिज और शून्य-कॉन्फिग गुप्त बूटस्ट्रैप जोड़ता है।
 
@@ -149,6 +149,16 @@ spawn(process.execPath, [serverScript], {
 - `before-quit` सुंदर SIGTERM (WAL चेकपॉइंट) के लिए 5 s तक प्रतीक्षा करता है और फिर SIGKILL भेजता है।
 - ट्रे में पोर्ट स्विचर (`20128`, `3000`, `8080`) सर्वर को रोकता है और पुनरारंभ करता है, फिर BrowserWindow को पुनः लोड करता है।
 
+### अगला मुफ़्त पोर्ट (ऑप्ट-इन)
+
+डिफ़ॉल्ट रूप से एम्बेडेड सर्वर पोर्ट `20128` मांगता है और वहीं रुक जाता है। With `ELECTRON_LOCAL_PORT_FALLBACK_ENABLED=true` (a restart-required feature flag, default off), a busy `20128` makes the app try `20129` to `20133`, one at a time, and use the first one it can bind.
+
+- **जहां झंडा पढ़ा जाता है.** The Electron main process is CommonJS and starts the server before any database or dashboard exists, so it reads the flag from its environment: the process environment, `<DATA_DIR>/.env`, or `<DATA_DIR>/server.env`. ध्वज का डैशबोर्ड ओवरराइड मुख्य प्रक्रिया द्वारा नहीं पढ़ा जाता है; पर्यावरण चर सेट करें और ऐप को पुनरारंभ करें। The packaged app has no zod dependency, so the flag value and the IPC events are validated by hand in `electron/lib/localServerStartup.js` (strict type, port range, bounded code, matching token).
+- **केवल पुष्टिकृत बाइंड ही मायने रखता है।** The server wrapper (`server-ws.mjs`) reports `listening` or the listen error to the shell over a private IPC channel, tagged with a per-attempt token that the shell passes through the environment (`OMNIROUTE_EMBEDDED_BIND_TOKEN`). सक्रिय बच्चे द्वारा रिपोर्ट किए गए `EADDRINUSE` और उस बच्चे के बाहर निकलने के बाद ही शेल अगले पोर्ट पर जाता है। Another program answering `200` on `20128` never authorizes anything: the window URL, tray, `port-changed`, `server-status`, `get-app-info` and the server's `PORT`/`OMNIROUTE_PORT` all follow the port the active child confirmed (and passed its health check on).
+- **दायरा।** केवल डिफ़ॉल्ट पोर्ट के साथ स्थानीय ग्राफिकल मोड। एक स्पष्ट `PORT` या `OMNIROUTE_PORT`, एक स्प्लिट `API_PORT`/`DASHBOARD_PORT`, एक रिमोट सर्वर, डेव मोड और हेडलेस मोड सिंगल-पोर्ट स्टार्टअप को बनाए रखते हैं। पुनरारंभ होता है और ट्रे पोर्ट स्विचर पुष्टि किए गए पोर्ट का उपयोग करता रहता है और फिर कभी नहीं खोजता है। कोई रैंडम-पोर्ट फ़ॉलबैक नहीं है।
+- **जब हर बंदरगाह व्यस्त हो** (या बाइंड किसी अन्य कारण जैसे `EACCES` के कारण विफल हो जाता है) ऐप एक त्रुटि बॉक्स दिखाता है और विंडो खोलने के बजाय बंद हो जाता है।
+- **विरासत बंडल.** A bundle whose `server-ws.mjs` does not report its bind (older builds, or a bare `server.js`) cannot confirm a port, so the search stays off and the startup is the legacy one.
+
 ## शून्य-कॉन्फिग गुप्त बूटस्ट्रैप
 
 पहले लॉन्च पर, मुख्य प्रक्रिया स्वचालित रूप से उत्पन्न होती है और गायब रहस्य बनी रहती है:
@@ -198,7 +208,7 @@ spawn(process.execPath, [serverScript], {
 
 ## ऑटो अपडेट
 
-GitHub प्रदाता (`diegosouzapw/OmniRoute`) के साथ `electron-updater` उपयोग करता है।
+GitHub प्रदाता (`cheaper-inference/OmniRoute`) के साथ `electron-updater` उपयोग करता है।
 
 - `autoDownload = false`, `autoInstallOnAppQuit = true`
 - `update-status` IPC के माध्यम से रेंडरर को भेजे गए इवेंट: `checking`, `available`, `not-available`, `downloading` ( `percent` के साथ), `downloaded`, `error`
@@ -210,6 +220,12 @@ GitHub प्रदाता (`diegosouzapw/OmniRoute`) के साथ `electr
 1. `npm run build` → Next.js `.next/standalone` में स्टैंडअलोन।
 2. `prepare-electron-standalone.mjs` → `.next/electron-standalone` में पुनः चरणबद्ध होता है और `server.js` + `required-server-files.json` के अंदर निरपेक्ष पथों को फिर से लिखता है ताकि बंडल स्थानांतरित हो सके।
 3. `electron-builder` पैकेज `main.js`, `preload.js`, `node_modules`, और `extraResources: { ../.next/electron-standalone → app }`।
+
+### जीवनचक्र स्क्रिप्ट अक्षम होने पर इंस्टॉल करें
+
+`npm ci --ignore-scripts` `electron/` में चलाएँ। डेस्कटॉप लॉकफ़ाइल में कोई स्वीकृत इंस्टॉल हुक नहीं है। रिलीज़ वर्कफ़्लो साझा स्टैंडअलोन और प्रति-रनर फ़ॉलबैक के लिए समान स्क्रिप्ट-मुक्त रूट इंस्टॉल का उपयोग करता है, फिर पैकेजिंग से पहले प्लेटफ़ॉर्म वैकल्पिक को हाइड्रेट करता है।
+
+`prepare:bundle` होस्ट के लिए चरणबद्ध `better-sqlite3` पैकेज और नोड-एपीआई प्रीबिल्ड की आवश्यकता होती है। क्रॉस-पैकेजिंग के लिए, इंस्टॉलर लक्ष्यों से मेल खाने के लिए `ELECTRON_TARGET_PLATFORM` और `ELECTRON_TARGET_ARCHS` सेट करें। Linux रिलीज़ दोनों glibc प्रीबिल्ड्स की जाँच करने के लिए `linux` और `x64,arm64` उपयोग करता है।
 
 ### लक्ष्य बनाएं
 
@@ -273,7 +289,7 @@ AppImage पर हस्ताक्षर करना वैकल्पि�
 - `OmniRoute-X.Y.Z-mac.dmg`, `OmniRoute-X.Y.Z-arm64-mac.dmg` (macOS)
 - `OmniRoute-X.Y.Z.AppImage`, `omniroute-desktop_X.Y.Z_amd64.deb` (Linux)
 
-रिलीज़ को GitHub रिलीज़ (`diegosouzapw/OmniRoute`) में प्रकाशित किया जाता है, जहाँ `electron-updater` नए संस्करणों की जाँच भी करता है।
+रिलीज़ को GitHub रिलीज़ (`cheaper-inference/OmniRoute`) में प्रकाशित किया जाता है, जहाँ `electron-updater` नए संस्करणों की जाँच भी करता है।
 
 ## समस्या निवारण
 
