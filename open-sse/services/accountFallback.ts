@@ -83,8 +83,10 @@ import {
   parseDelayString,
   MAX_SHORT_RETRY_HINT_MS,
   hasGoogleDailyQuotaViolation,
+  parseGoogleQuotaViolations,
 } from "./retryAfterJson.ts";
 import { googleDailyQuotaCooldownMs } from "./googleDailyQuota.ts";
+import { noteQuotaMetadata } from "../../src/lib/usage/resilienceActionsContext";
 import { isMoonshotAccountBalanceExhausted } from "./usage/moonshotOpenPlatform.ts";
 import {
   isAnthropicAccountCreditExhausted,
@@ -1683,6 +1685,44 @@ function bodyHint(retryAfterMs: number | null): DetailedRetryHint | null {
   return retryAfterMs !== null ? { retryAfterMs, provenance: "body" } : null;
 }
 
+/**
+ * #21831: record the quota metadata a 429 body reports (quotaId, its per-minute/per-day window,
+ * the RetryInfo delay and the reset ETA) on the attempt store, so the call-log row can tell a
+ * throttle apart from a daily exhaustion after the fact. Best-effort: the note is a no-op
+ * outside a request attempt, and any other status or body shape records nothing.
+ */
+export function noteQuotaMetadataFromError(
+  status: number,
+  errorText: unknown,
+  dailyReset?: { timezone?: unknown; hour?: unknown; nowMs?: number } | null,
+  nowMs: number = Date.now()
+): void {
+  if (status !== HTTP_STATUS.RATE_LIMITED || typeof errorText !== "string") return;
+  const violations = parseGoogleQuotaViolations(errorText);
+  if (violations.length === 0) return;
+  // A PerDay window outlives its RetryInfo, and it is the one that parks a key until reset.
+  const primary = violations.find((violation) => violation.window === "per_day") ?? violations[0];
+  const hint = parseDetailedRetryHintFromJsonBody(errorText, MAX_PROVIDER_COOLDOWN_MS);
+  // Only google.rpc.RetryInfo is a literal retry delay; body-level hints (retry_after_ms, an
+  // ISO reset, ErrorInfo metadata) still give a usable ETA but must not be labelled as one.
+  const retryDelayMs = hint?.provenance === "google_rpc_retry_info" ? hint.retryAfterMs : null;
+  const clockMs = dailyReset?.nowMs ?? nowMs;
+  const resetAtMs =
+    primary.window === "per_day"
+      ? // The same reset configuration the cooldown uses, so the stored ETA and the park
+        // deadline cannot disagree.
+        clockMs + googleDailyQuotaCooldownMs({ ...(dailyReset ?? {}), nowMs: clockMs })
+      : hint !== null
+        ? clockMs + hint.retryAfterMs
+        : null;
+  noteQuotaMetadata({
+    quotaId: primary.quotaId,
+    quotaWindow: primary.window,
+    ...(retryDelayMs !== null ? { retryDelayMs } : {}),
+    ...(resetAtMs !== null ? { resetAtMs } : {}),
+  });
+}
+
 export function parseDetailedRetryFromErrorText(
   errorText: unknown,
   provider?: string | null,
@@ -2031,9 +2071,13 @@ export function checkFallbackError(
 
   const svc = serviceSupervisorCooldown(status, headers);
   if (svc) return svc;
+  const errorStr = (errorText || "").toString();
+  // #21831: persist the structured quota metadata of a 429 BEFORE the rotation gate can return,
+  // so a gate-handled 429 still carries its quotaId/window/ETA into the call-log row. The note
+  // is read-only with respect to the decision below.
+  noteQuotaMetadataFromError(status, errorStr, dailyReset);
   const rg = rot.gateFor(status, rotation?.account);
   if (rg) return rg;
-  const errorStr = (errorText || "").toString();
   const profile = profileOverride ?? (provider ? getProviderProfile(provider) : null);
   const maxBackoffSteps = profile?.maxBackoffSteps ?? BACKOFF_CONFIG.maxLevel;
   const retryableStatuses = new Set([
